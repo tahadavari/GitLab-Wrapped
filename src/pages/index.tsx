@@ -1,230 +1,323 @@
-import Image from "next/image";
-import { Inter } from "next/font/google";
-import { useState } from "react";
-import dynamic from "next/dynamic";
+import Head from "next/head";
+import Link from "next/link";
+import type { GetServerSideProps } from "next";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { demoReport, type Report } from "@/lib/report";
+import { downloadCard } from "@/lib/export-card";
+import ReportLoading from "@/components/ReportLoading";
 
-const ReactJson = dynamic(() => import("react-json-view"), { ssr: false });
-const inter = Inter({ subsets: ["latin"] });
+const chapters = ["Overview", "Rhythm", "Collaboration", "Projects", "Languages", "Recap"];
+const number = new Intl.NumberFormat("en");
+const dateFormat = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "UTC" });
+const dateLabel = (date: string) => dateFormat.format(new Date(date));
 
-export default function Home() {
-  const [username, setUsername] = useState("");
-  const [stats, setStats] = useState(null);
+interface HomeProps {
+  instance: string | null;
+  today: string;
+}
+
+export const getServerSideProps: GetServerSideProps<HomeProps> = async () => {
+  const { gitLabBaseUrl } = await import("@/lib/gitlab");
+  return {
+    props: { instance: gitLabBaseUrl()?.href.replace(/\/$/, "") ?? null, today: new Date().toISOString() },
+  };
+};
+
+export default function Home({ instance, today }: HomeProps) {
+  const currentYear = Number(today.slice(0, 4));
+  const [year, setYear] = useState(currentYear);
+  const [report, setReport] = useState(() => demoReport(currentYear, today));
+  const [chapter, setChapter] = useState(0);
+  const currentChapter = chapters[chapter];
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [nameOnCard, setNameOnCard] = useState("");
+  const [exportMessage, setExportMessage] = useState("");
+  const storyHeading = useRef<HTMLHeadingElement>(null);
+  const shouldFocusReport = useRef(false);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
+  useEffect(() => {
+    if (!loading && shouldFocusReport.current) {
+      shouldFocusReport.current = false;
+      storyHeading.current?.focus();
+    }
+  }, [loading, report]);
+
+  function showReport(nextReport: Report) {
+    setChapter(0);
+    setExportMessage("");
+    shouldFocusReport.current = true;
+    setReport(nextReport);
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (loading) return;
+    const field = event.currentTarget.elements.namedItem("token") as HTMLInputElement;
+    const token = field.value.trim();
+    if (!token) {
+      setError("Enter your GitLab personal access token.");
+      field.focus();
+      return;
+    }
+    field.value = "";
     setError("");
-    setStats(null);
+    setLoading(true);
 
     try {
-      const response = await fetch(`/api/stats?username=${username}`);
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || "Failed to fetch stats");
-      }
-
-      setStats(data);
-    } catch (err: any) {
-      setError(err.message);
+      const response = await fetch("/api/gitlab", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token, year }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "Could not generate the report.");
+      showReport(result as Report);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not generate the report.");
     } finally {
       setLoading(false);
     }
-  };
+  }
+
+  function chooseChapter(index: number) {
+    setExportMessage("");
+    setChapter(Math.max(0, Math.min(index, chapters.length - 1)));
+  }
+
+  function handleStoryKeys(event: KeyboardEvent<HTMLElement>) {
+    if (event.target instanceof HTMLInputElement) return;
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      chooseChapter(chapter + (event.key === "ArrowLeft" ? -1 : 1));
+    }
+  }
+
+  async function exportReport() {
+    try {
+      await downloadCard(report, nameOnCard);
+      setExportMessage("PNG downloaded.");
+    } catch {
+      setExportMessage("Could not export the image. Try again.");
+    }
+  }
 
   return (
-    <main
-      className={`min-h-screen bg-gradient-to-br from-gray-900 to-gray-800 text-gray-100 ${inter.className}`}
-    >
-      <style jsx global>{`
-        /* Modern scrollbar styling */
-        ::-webkit-scrollbar {
-          width: 10px;
-          height: 10px;
-        }
-
-        ::-webkit-scrollbar-track {
-          background: rgba(15, 23, 42, 0.1);
-          border-radius: 8px;
-        }
-
-        ::-webkit-scrollbar-thumb {
-          background: linear-gradient(
-            to bottom,
-            rgba(214, 188, 250, 0.5),
-            rgba(245, 208, 254, 0.5)
-          );
-          border-radius: 8px;
-          border: 2px solid rgba(15, 23, 42, 0.1);
-        }
-
-        ::-webkit-scrollbar-thumb:hover {
-          background: linear-gradient(
-            to bottom,
-            rgba(214, 188, 250, 0.8),
-            rgba(245, 208, 254, 0.8)
-          );
-        }
-
-        /* Firefox */
-        * {
-          scrollbar-width: thin;
-          scrollbar-color: rgba(214, 188, 250, 0.5) rgba(15, 23, 42, 0.1);
-        }
-      `}</style>
-
-      {/* Subtle Pattern Overlay */}
-      <div
-        className="fixed inset-0 opacity-5 pointer-events-none"
-        style={{
-          backgroundImage: `url("data:image/svg+xml,%3Csvg width='60' height='60' viewBox='0 0 60 60' xmlns='http://www.w3.org/2000/svg'%3E%3Cg fill='none' fill-rule='evenodd'%3E%3Cg fill='%23ffffff' fill-opacity='0.4'%3E%3Cpath d='M36 34v-4h-2v4h-4v2h4v4h2v-4h4v-2h-4zm0-30V0h-2v4h-4v2h4v4h2V6h4V4h-4zM6 34v-4H4v4H0v2h4v4h2v-4h4v-2H6zM6 4V0H4v4H0v2h4v4h2V6h4V4H6z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E")`,
-        }}
-      ></div>
-
-      {/* Header */}
-      <header className="border-b border-gray-700/50 backdrop-blur-sm bg-gray-900/50 sticky top-0 z-50">
-        <div className="container mx-auto px-4 py-4 flex items-center gap-3">
-          <Image
-            src="https://ph-files.imgix.net/8f799c72-b5f2-48c5-a134-143281cc0502.vnd.microsoft.icon"
-            alt="Git Wrapped Logo"
-            width={40}
-            height={40}
-            className="rounded-lg"
-          />
-          <h1 className="text-2xl font-bold">Git Wrapped API</h1>
-        </div>
+    <>
+      <Head>
+        <title>GitLab Wrapped · Your year in commits</title>
+        <meta name="description" content="Turn your self-managed GitLab activity into a private year in review." />
+        <meta name="referrer" content="no-referrer" />
+        <link rel="icon" href="/wrap.png" type="image/png" />
+      </Head>
+      <header className="shell masthead">
+        <Link className="wordmark" href="/" aria-label="GitLab Wrapped home">
+          <span className="wordmark-icon" aria-hidden="true"><i /><i /><i /></span>
+          GitLab Wrapped
+        </Link>
+        <span className="masthead-label">Self-managed edition</span>
       </header>
 
-      {/* Main Content */}
-      <div className="container mx-auto px-4 py-12">
-        <div className="max-w-7xl mx-auto">
-          <div className="grid md:grid-cols-5 gap-8">
-            {/* Left Column - Input Form */}
-            <div className="md:col-span-2 space-y-6">
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div className="flex flex-col gap-2">
-                  <label
-                    htmlFor="username"
-                    className="text-sm font-medium text-gray-300"
-                  >
-                    GitHub Username
-                  </label>
-                  <div className="relative">
-                    <input
-                      type="text"
-                      id="username"
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                      className="w-full px-4 py-3 bg-gray-800/50 border border-gray-700 rounded-lg focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 outline-none placeholder-gray-500 backdrop-blur-sm"
-                      placeholder="Enter GitHub username"
-                      required
-                    />
-                    <div className="absolute inset-0 -z-10 bg-gradient-to-r from-indigo-500 to-cyan-500 rounded-lg blur opacity-20"></div>
-                  </div>
-                </div>
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full bg-gradient-to-r from-purple-500 to-pink-500 hover:from-purple-600 hover:to-pink-600 text-white font-medium py-3 px-4 rounded-lg transition-all disabled:opacity-50 transform hover:scale-[1.02] active:scale-[0.98]"
-                >
-                  {loading ? (
-                    <span className="flex items-center justify-center gap-2">
-                      <svg className="animate-spin h-5 w-5" viewBox="0 0 24 24">
-                        <circle
-                          className="opacity-25"
-                          cx="12"
-                          cy="12"
-                          r="10"
-                          stroke="currentColor"
-                          strokeWidth="4"
-                          fill="none"
-                        />
-                        <path
-                          className="opacity-75"
-                          fill="currentColor"
-                          d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                        />
-                      </svg>
-                      Loading...
-                    </span>
-                  ) : (
-                    "Get Stats"
-                  )}
-                </button>
-              </form>
-
-              {/* Error Message */}
-              {error && (
-                <div className="bg-red-900/20 border border-red-500/20 text-red-400 px-4 py-3 rounded-lg backdrop-blur-sm">
-                  {error}
-                </div>
-              )}
+      <main className="shell workspace">
+        <section className="intro" aria-labelledby="page-title">
+          <h1 id="page-title">Your year<br />in <span>commits.</span></h1>
+          <p className="lede">Replay a year of pushes, streaks and merge requests from your GitLab instance.</p>
+          <form onSubmit={handleSubmit} className="connect">
+            <div className="instance">
+              <span className="instance-indicator" data-ready={Boolean(instance)} aria-hidden="true" />
+              <span>{instance ? new URL(instance).host + new URL(instance).pathname.replace(/\/$/, "") : "GitLab instance not configured"}</span>
             </div>
+            <div className="fields">
+              <label>
+                Year
+                <select value={year} onChange={(event) => setYear(Number(event.target.value))} disabled={loading}>
+                  {Array.from({ length: currentYear - 2011 + 1 }, (_, index) => currentYear - index)
+                    .map((option) => <option key={option}>{option}</option>)}
+                </select>
+              </label>
+              <label>
+                Personal access token
+                <input name="token" type="password" autoComplete="off" disabled={!instance || loading}
+                  maxLength={512} placeholder="glpat-…" required={Boolean(instance)} aria-describedby="token-help" />
+              </label>
+            </div>
+            {instance
+              ? <p id="token-help" className="hint">Use <code>read_user</code> and <code>read_api</code>. Your token is used for this request only.</p>
+              : <p id="token-help" className="hint">Set <code>GITLAB_URL</code> on this server to generate your own report.</p>}
+            {error && <p className="form-error" role="alert">{error}</p>}
+            <div className="actions">
+              <button type="submit" className="button primary" disabled={!instance || loading}>
+                {loading ? "Generating…" : "Generate wrap"}<span aria-hidden="true">↗</span>
+              </button>
+              <button type="button" className="button secondary" disabled={loading}
+                onClick={() => { setError(""); showReport(demoReport(year, today)); }}>
+                Try demo
+              </button>
+            </div>
+          </form>
+        </section>
 
-            {/* Right Column - Results */}
-            <div className="md:col-span-3 relative min-h-[400px] flex items-center justify-center">
-              {!stats && !loading && (
-                <div className="w-full h-full text-center flex items-center justify-center bg-gray-800/30 border border-purple-500/20 rounded-lg backdrop-blur-sm">
-                  <div className="space-y-4 p-8">
-                    <div className="w-16 h-16 mx-auto bg-gradient-to-r from-purple-500/20 to-pink-500/20 rounded-full flex items-center justify-center">
-                      <svg
-                        className="w-8 h-8 text-gray-400"
-                        fill="none"
-                        stroke="currentColor"
-                        viewBox="0 0 24 24"
-                        xmlns="http://www.w3.org/2000/svg"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-                        />
-                      </svg>
-                    </div>
-                    <div>
-                      <h3 className="text-lg font-medium text-gray-200 mb-1">
-                        No Stats Found
-                      </h3>
-                      <p className="text-gray-400">
-                        Enter a GitHub username to view API response
-                      </p>
-                    </div>
+        <section className="story" aria-labelledby={loading ? "story-loading-title" : "story-title"} onKeyDown={handleStoryKeys}>
+          {loading && <ReportLoading year={year} />}
+          <div className="story-head" hidden={loading}>
+            <div className="story-meta">
+              <span>{report.demo ? "Demo report" : "Your report"}</span>
+              <span>@{report.person.username} <b>·</b> {report.year}</span>
+            </div>
+            <nav aria-label="Story chapters" className="chapter-nav">
+              {chapters.map((name, index) => (
+                <button key={name} type="button"
+                  aria-current={index === chapter ? "step" : undefined}
+                  aria-label={name}
+                  onClick={() => chooseChapter(index)}><span /></button>
+              ))}
+            </nav>
+          </div>
+
+          <div className="story-main" aria-live="polite" hidden={loading}>
+            <h2 id="story-title" tabIndex={-1} ref={storyHeading}>{currentChapter}</h2>
+            <div key={chapter + "-" + report.year + "-" + report.person.username} className="chapter">
+              {currentChapter === "Overview" && (
+                <>
+                  <div className="lead-metric"><strong>{number.format(report.pushedCommits)}</strong><span>commits pushed</span></div>
+                  <MonthlyChart report={report} />
+                  <div className="story-note">
+                    {report.bestMonth ? report.bestMonth.name + " was the busiest month" : "No activity for the selected year"}
+                    {report.bulkPushes > 0 && <span> · GitLab omitted commit counts for {report.bulkPushes} bulk pushes</span>}
                   </div>
-                </div>
+                </>
               )}
-              {stats && (
-                <div className="w-full h-full bg-gray-800/30 border border-purple-500/20 rounded-lg backdrop-blur-sm">
-                  <div className="p-4 border-b border-purple-500/20">
-                    <h2 className="text-lg font-medium text-transparent bg-clip-text bg-gradient-to-r from-purple-200 to-pink-200">
-                      Results for @{username}
-                    </h2>
+
+              {currentChapter === "Rhythm" && (
+                <>
+                  <div className="lead-metric"><strong>{number.format(report.longestStreak)}</strong><span>days in a row</span></div>
+                  <Calendar report={report} />
+                  <p className="story-note">
+                    {report.activeDays} active days
+                    {report.bestDay ? " · Peak day " + dateLabel(report.bestDay.date) : ""}
+                  </p>
+                </>
+              )}
+
+              {currentChapter === "Collaboration" && (
+                <>
+                  <div className="lead-metric"><strong>{number.format(report.projectCount)}</strong><span>projects touched</span></div>
+                  <dl className="story-list">
+                    <div><dt>Merge requests opened</dt><dd>{number.format(report.mergeRequestsOpened)}</dd></div>
+                    <div><dt>Your merge requests merged</dt><dd>{number.format(report.mergeRequestsMerged)}</dd></div>
+                    <div><dt>Issues opened</dt><dd>{number.format(report.issuesOpened)}</dd></div>
+                  </dl>
+                </>
+              )}
+
+              {currentChapter === "Projects" && (
+                <>
+                  <h3 className="secondary-heading">Commits by project</h3>
+                  {report.commitsByProject.length > 0 ? (
+                    <dl className="story-list project-list" aria-label="Commits pushed by project" tabIndex={0}>
+                      {report.commitsByProject.map(({ id, name, commits }) => (
+                        <div key={id}><dt dir="auto">{name}</dt><dd>{number.format(commits)}</dd></div>
+                      ))}
+                    </dl>
+                  ) : <p className="story-note">No pushed commits recorded by project for this year.</p>}
+                  {report.bulkPushes > 0 && <p className="story-note">Bulk pushes with missing commit counts are excluded.</p>}
+                </>
+              )}
+
+              {currentChapter === "Languages" && (
+                <>
+                  <h3 className="secondary-heading">Top languages</h3>
+                  {report.topLanguages.length > 0 ? (
+                    <ol className="language-list">
+                      {report.topLanguages.map(({ name, share }) => (
+                        <li key={name}>
+                          <div><span>{name}</span><strong>{share}%</strong></div>
+                          <progress max={100} value={share} aria-label={name} />
+                        </li>
+                      ))}
+                    </ol>
+                  ) : <p className="story-note">GitLab returned no language data for these projects.</p>}
+                  {report.projectsAnalyzed > 0 && <p className="story-note">
+                    {number.format(report.projectStars)} current stars across {report.projectsAnalyzed} analyzed projects
+                  </p>}
+                </>
+              )}
+
+              {currentChapter === "Recap" && (
+                <>
+                  <h3 className="secondary-heading recap-name">{report.person.name}</h3>
+                  <dl className="story-list">
+                    <div><dt>Activity events</dt><dd>{number.format(report.totalEvents)}</dd></div>
+                    <div><dt>Pushes</dt><dd>{number.format(report.pushes)}</dd></div>
+                    <div><dt>Longest streak</dt><dd>{report.longestStreak} days</dd></div>
+                  </dl>
+                  <div className="export-name">
+                    <label htmlFor="export-name">Name on PNG</label>
+                    <input id="export-name" type="text" value={nameOnCard} maxLength={60}
+                      dir="auto" autoComplete="off" placeholder="Optional"
+                      aria-describedby="export-name-help"
+                      onChange={(event) => {
+                        setNameOnCard(event.target.value);
+                        setExportMessage("");
+                      }} />
+                    <p id="export-name-help">Leave blank to export anonymously.</p>
                   </div>
-                  <div className="p-4 overflow-auto max-h-[600px] rounded-lg">
-                    <ReactJson
-                      src={stats}
-                      theme="tomorrow"
-                      style={{
-                        backgroundColor: "transparent",
-                        fontFamily:
-                          'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',
-                        fontSize: "0.875rem",
-                      }}
-                      enableClipboard={false}
-                      displayDataTypes={false}
-                      displayObjectSize={false}
-                      collapsed={1}
-                      name={false}
-                    />
-                  </div>
-                </div>
+                  <button type="button" className="button export" onClick={exportReport}>
+                    Download PNG <span aria-hidden="true">↓</span>
+                  </button>
+                  <p className="export-status" role="status">{exportMessage}</p>
+                </>
               )}
             </div>
           </div>
-        </div>
-      </div>
-    </main>
+
+          <div className="story-foot" hidden={loading}>
+            <span className="chapter-count">{chapter + 1} / {chapters.length}</span>
+            <div className="story-controls">
+              <button type="button" aria-label="Previous chapter" onClick={() => chooseChapter(chapter - 1)}
+                disabled={chapter === 0}>←</button>
+              <button type="button" aria-label="Next chapter" onClick={() => chooseChapter(chapter + 1)}
+                disabled={chapter === chapters.length - 1}>→</button>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer className="shell footer">
+        <span>GitLab activity is grouped by UTC date.</span>
+        <a href="https://github.com/gabriel-pineda/git-wrapped-api" target="_blank" rel="noreferrer">Upstream API ↗</a>
+      </footer>
+    </>
+  );
+}
+
+function MonthlyChart({ report }: { report: Report }) {
+  const peak = Math.max(1, ...report.months.map((month) => month.events));
+  return (
+    <ul className="monthly-chart" aria-label="Activity events by month">
+      {report.months.map((month) => (
+        <li title={month.name + " · " + month.events + " events"} key={month.name} aria-label={month.name + ": " + month.events}>
+          <div className="chart-track">
+            <div className="chart-bar" data-peak={month.events > 0 && month.name === report.bestMonth?.name}
+              style={{ height: Math.max(3, month.events * 100 / peak) + "%" }} />
+          </div>
+          <span aria-hidden="true">{month.name.slice(0, 3)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Calendar({ report }: { report: Report }) {
+  const firstDay = new Date(report.year + "-01-01").getUTCDay();
+  const offset = (firstDay + 6) % 7;
+  return (
+    <div className="calendar" role="img" aria-label={report.activeDays + " active days in " + report.year}>
+      {Array.from({ length: offset }, (_, i) => <i key={"blank-" + i} data-level="blank" />)}
+      {report.days.map((day) => (
+        <i key={day.date} title={dateLabel(day.date) + " · " + day.events + " events"}
+          data-level={Math.min(day.events, 3)} />
+      ))}
+    </div>
   );
 }

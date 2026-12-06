@@ -1,16 +1,5 @@
-import { NextResponse } from "next/server";
+import type { NextApiRequest, NextApiResponse } from "next";
 import { Octokit } from "@octokit/rest";
-
-export const runtime = "edge";
-
-const GITHUB_TOKEN = process.env.GITHUB_TOKEN;
-if (!GITHUB_TOKEN) {
-  throw new Error("Missing GITHUB_TOKEN environment variable");
-}
-
-const octokit = new Octokit({
-  auth: GITHUB_TOKEN,
-});
 
 interface ContributionDay {
   contributionCount: number;
@@ -133,28 +122,29 @@ const MONTH_NAMES = [
  *
  * @param request - Incoming HTTP request with a 'username' query parameter and an optional
  *   'year' parameter (default: the current year). Every number is for that year only.
+ * @param res - Outgoing API response
  * @returns JSON response with processed GitHub statistics
  */
-export default async function GET(request: Request): Promise<NextResponse> {
+export default async function GET(request: NextApiRequest, res: NextApiResponse) {
   try {
+    const token = process.env.GITHUB_TOKEN;
+    if (!token) {
+      return res.status(503).json({ error: "Set GITHUB_TOKEN to enable the GitHub API." });
+    }
+    const octokit = new Octokit({ auth: token });
+
     // Extract username from query parameters
-    const { searchParams } = new URL(request.url);
+    const { searchParams } = new URL(request.url ?? "/", "http://localhost");
     const username = searchParams.get("username");
 
     if (!username) {
-      return NextResponse.json(
-        { error: "Username parameter is required" },
-        { status: 400 }
-      );
+      return res.status(400).json({ error: "Username parameter is required" });
     }
 
     const currentYear = new Date().getUTCFullYear();
     const year = parseInt(searchParams.get("year") || String(currentYear), 10);
     if (!Number.isInteger(year) || year < 2008 || year > currentYear) {
-      return NextResponse.json(
-        { error: `Year must be between 2008 and ${currentYear}` },
-        { status: 400 }
-      );
+      return res.status(400).json({ error: `Year must be between 2008 and ${currentYear}` });
     }
 
     // The year, up to today for the current year
@@ -292,12 +282,9 @@ export default async function GET(request: Request): Promise<NextResponse> {
       year,
     };
 
-    return NextResponse.json(stats);
+    return res.status(200).json(stats);
   } catch (error: any) {
     console.error("Error fetching GitHub stats:", error);
-    return NextResponse.json(
-      { error: error.message || "Failed to fetch GitHub statistics" },
-      { status: 500 }
-    );
+    return res.status(500).json({ error: error.message || "Failed to fetch GitHub statistics" });
   }
 }
