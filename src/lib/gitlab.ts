@@ -98,7 +98,7 @@ interface Event {
   project_id: number | null;
   action_name: string;
   target_type: string | null;
-  push_data?: { action: string; commit_count: number; ref_count?: number };
+  push_data?: { action: string; commit_count: number; ref_type?: string; ref_count?: number };
 }
 
 interface MergeRequest {
@@ -140,11 +140,14 @@ export async function fetchGitLabReport(base: URL, token: string, year: number):
     .map((event) => {
       const push = event.push_data;
       const isPush = Boolean(push && (push.action === "pushed" || push.action === "created"));
+      // Creating a ref can report existing history, including commits already counted on other branches.
+      const commits = push?.action === "pushed" && push.ref_type === "branch" &&
+        Number.isSafeInteger(push.commit_count) ? Math.max(0, push.commit_count) : 0;
       return {
         id: "event:" + event.id,
         time: event.created_at,
         projectId: event.project_id ?? null,
-        commits: isPush && push && Number.isSafeInteger(push.commit_count) ? Math.max(0, push.commit_count) : 0,
+        commits,
         bulkPush: Boolean(isPush && push?.ref_count && !push.commit_count),
         kind: isPush ? "push" : event.target_type === "Issue" && event.action_name === "opened" ? "issue" : undefined,
       };

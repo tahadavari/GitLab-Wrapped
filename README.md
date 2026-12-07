@@ -56,7 +56,7 @@ Use the chapter controls or the arrow keys to move through a report. On **Recap*
 
 ### How the numbers are calculated
 
-- **Pushed commits** sum the counts GitLab reports in push events. Pushing a commit again can count it again. Bulk pushes without commit details are flagged in the report.
+- **Pushed commits** sum the counts GitLab reports in pushes to existing branches. Branch creation and tag events can include older history, so they contribute activity without increasing the commit total. The metric counts pushes from your account and can include commits written by others or pushed more than once. Bulk pushes without commit details are flagged in the report.
 - **Activity** combines visible events with authored merge requests opened in the selected year. The calendar and streaks use UTC dates and one count per event. GitLab removes activity events older than three years.
 - **Merge requests merged** counts requests you authored that merged during the selected year, even when someone else merged them or you opened them earlier.
 - **Projects** use the recorded push counts. When GitLab withholds a project's name, the report displays its ID.

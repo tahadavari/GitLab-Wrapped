@@ -179,7 +179,7 @@ export default function Home({ instance, today }: HomeProps) {
             <div key={chapter + "-" + report.year + "-" + report.person.username} className="chapter">
               {currentChapter === "Overview" && (
                 <>
-                  <div className="lead-metric"><strong>{number.format(report.pushedCommits)}</strong><span>commits pushed</span></div>
+                  <div className="lead-metric"><strong>{number.format(report.pushedCommits)}</strong><span>commits pushed to existing branches</span></div>
                   <MonthlyChart report={report} />
                   <div className="story-note">
                     {report.bestMonth ? report.bestMonth.name + " was the busiest month" : "No activity for the selected year"}
@@ -220,7 +220,10 @@ export default function Home({ instance, today }: HomeProps) {
                       ))}
                     </dl>
                   ) : <p className="story-note">No pushed commits recorded by project for this year.</p>}
-                  {report.bulkPushes > 0 && <p className="story-note">Bulk pushes with missing commit counts are excluded.</p>}
+                  <p className="story-note">
+                    Counts are from pushes to existing branches.
+                    {report.bulkPushes > 0 && " Bulk pushes without commit counts are excluded."}
+                  </p>
                 </>
               )}
 
